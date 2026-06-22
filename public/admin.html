@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header"><h1>⚙️ Admin Dashboard</h1><p>Monitor and manage the platform</p></div>
+            <div class="grid-4" id="admin-stats" style="margin-bottom:2rem;"></div>
+            <div class="tabs" id="admin-tabs">
+                <button class="tab active" onclick="switchTab('orders')">📦 Orders</button>
+                <button class="tab" onclick="switchTab('users')">👥 Users</button>
+                <button class="tab" onclick="switchTab('restaurants')">🍽️ Restaurants</button>
+            </div>
+            <div id="tab-content"><div class="loading"><div class="spinner"></div></div></div>
+        </div>
+    </main>
+    <script src="/js/app.js"></script>
+    <script>
+        let currentTab = 'orders';
+        async function loadStats() {
+            const data = await API.get('/api/admin/stats');
+            if (!data.success) { window.location.href = '/login'; return; }
+            const s = data.stats;
+            document.getElementById('admin-stats').innerHTML = `
+                <div class="stat-card"><div class="stat-icon">👥</div><div class="stat-value">${s.totalUsers}</div><div class="stat-label">Total Users</div></div>
+                <div class="stat-card"><div class="stat-icon">🍽️</div><div class="stat-value">${s.totalRestaurants}</div><div class="stat-label">Restaurants</div></div>
+                <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-value">${s.totalOrders}</div><div class="stat-label">Total Orders</div></div>
+                <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-value">${formatPrice(s.totalRevenue)}</div><div class="stat-label">Revenue</div></div>
+            `;
+            loadTab('orders');
+        }
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            loadTab(tab);
+        }
+        async function loadTab(tab) {
+            const content = document.getElementById('tab-content');
+            content.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            if (tab === 'orders') {
+                const data = await API.get('/api/admin/orders');
+                if (data.success) {
+                    content.innerHTML = data.orders.length ? `<table style="width:100%;border-collapse:collapse;">
+                        <thead><tr style="text-align:left;border-bottom:1px solid var(--border);">
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">ID</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Customer</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Restaurant</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Amount</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Status</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Action</th>
+                        </tr></thead><tbody>
+                        ${data.orders.map(o => `<tr style="border-bottom:1px solid var(--border);">
+                            <td style="padding:10px;">#${o.id}</td>
+                            <td style="padding:10px;">${o.user_name}</td>
+                            <td style="padding:10px;">${o.restaurant_name}</td>
+                            <td style="padding:10px;color:var(--accent);font-weight:600;">${formatPrice(o.total_amount)}</td>
+                            <td style="padding:10px;"><span class="status-badge status-${o.status}">${o.status}</span></td>
+                            <td style="padding:10px;"><select onchange="updateOrderStatus(${o.id}, this.value)" class="form-control" style="padding:6px;font-size:0.8rem;width:auto;">
+                                ${['pending','confirmed','preparing','out_for_delivery','delivered','cancelled'].map(s => `<option value="${s}" ${o.status===s?'selected':''}>${s.replace('_',' ')}</option>`).join('')}
+                            </select></td>
+                        </tr>`).join('')}
+                        </tbody></table>` : '<p style="text-align:center;color:var(--text-muted);padding:2rem;">No orders</p>';
+                }
+            } else if (tab === 'users') {
+                const data = await API.get('/api/admin/users');
+                if (data.success) {
+                    content.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+                        <thead><tr style="text-align:left;border-bottom:1px solid var(--border);">
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Name</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Email</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Role</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Joined</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Action</th>
+                        </tr></thead><tbody>
+                        ${data.users.map(u => `<tr style="border-bottom:1px solid var(--border);">
+                            <td style="padding:10px;">${u.name}</td>
+                            <td style="padding:10px;color:var(--text-secondary);">${u.email}</td>
+                            <td style="padding:10px;"><span class="status-badge status-${u.role==='admin'?'confirmed':'pending'}">${u.role}</span></td>
+                            <td style="padding:10px;color:var(--text-muted);font-size:0.85rem;">${new Date(u.created_at).toLocaleDateString()}</td>
+                            <td style="padding:10px;">${u.role!=='admin'?`<button onclick="deleteUser(${u.id},'${u.name}')" class="btn btn-danger btn-sm">Delete</button>`:''}</td>
+                        </tr>`).join('')}
+                        </tbody></table>`;
+                }
+            } else if (tab === 'restaurants') {
+                const data = await API.get('/api/admin/restaurants');
+                if (data.success) {
+                    content.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+                        <thead><tr style="text-align:left;border-bottom:1px solid var(--border);">
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Name</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Cuisine</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Rating</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Status</th>
+                            <th style="padding:10px;color:var(--text-secondary);font-size:0.85rem;">Action</th>
+                        </tr></thead><tbody>
+                        ${data.restaurants.map(r => `<tr style="border-bottom:1px solid var(--border);">
+                            <td style="padding:10px;font-weight:600;">${r.name}</td>
+                            <td style="padding:10px;">${r.cuisine_type}</td>
+                            <td style="padding:10px;">⭐ ${parseFloat(r.rating).toFixed(1)}</td>
+                            <td style="padding:10px;"><span class="status-badge status-${r.is_active?'delivered':'cancelled'}">${r.is_active?'Active':'Inactive'}</span></td>
+                            <td style="padding:10px;"><button onclick="deleteRestaurant(${r.id},'${r.name}')" class="btn btn-danger btn-sm">Delete</button></td>
+                        </tr>`).join('')}
+                        </tbody></table>`;
+                }
+            }
+        }
+        async function updateOrderStatus(id, status) {
+            const data = await API.put('/api/admin/orders/' + id + '/status', { status });
+            showToast(data.success ? 'Status updated' : data.message, data.success ? 'success' : 'error');
+        }
+        async function deleteUser(id, name) {
+            if (!confirm(`Are you sure you want to delete user "${name}"? This action cannot be undone.`)) return;
+            const data = await API.delete('/api/admin/users/' + id);
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) loadTab('users');
+        }
+        async function deleteRestaurant(id, name) {
+            if (!confirm(`Are you sure you want to delete restaurant "${name}"? All menus and orders will be affected.`)) return;
+            const data = await API.delete('/api/admin/restaurants/' + id);
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) loadTab('restaurants');
+        }
+        loadStats();
+    </script>
+</body>
+</html>

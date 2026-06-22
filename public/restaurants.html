@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restaurants - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header">
+                <h1>Discover Restaurants</h1>
+                <p>Find your perfect meal from top-rated restaurants</p>
+            </div>
+            <div class="search-bar">
+                <input type="text" id="search-input" placeholder="🔍 Search restaurants or cuisines...">
+                <button class="btn btn-primary" onclick="searchRestaurants()">Search</button>
+            </div>
+            <div class="filter-chips" id="cuisine-filters">
+                <button class="chip active" data-cuisine="all">All</button>
+                <button class="chip" data-cuisine="Healthy">🥬 Healthy</button>
+                <button class="chip" data-cuisine="Indian">🍛 Indian</button>
+                <button class="chip" data-cuisine="Italian">🍕 Italian</button>
+                <button class="chip" data-cuisine="Chinese">🥡 Chinese</button>
+                <button class="chip" data-cuisine="Fitness">💪 Fitness</button>
+                <button class="chip" data-cuisine="South Indian">🫘 South Indian</button>
+            </div>
+            <div class="grid-3" id="restaurant-list">
+                <div class="loading"><div class="spinner"></div></div>
+            </div>
+        </div>
+    </main>
+    <footer class="footer"><div class="container"><p>© 2024 NutriDeliver — AI-Based Food Delivery System</p></div></footer>
+    <script src="/js/app.js"></script>
+    <script>
+        let currentCuisine = 'all';
+        async function loadRestaurants(search = '', cuisine = 'all') {
+            const list = document.getElementById('restaurant-list');
+            list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            const params = new URLSearchParams();
+            if (search) params.set('search', search);
+            if (cuisine !== 'all') params.set('cuisine', cuisine);
+            const data = await API.get('/api/restaurants?' + params);
+            if (data.success && data.restaurants.length > 0) {
+                list.innerHTML = data.restaurants.map(r => `
+                    <div class="card restaurant-card" onclick="window.location.href='/menu/${r.id}'">
+                        <div class="card-img">${getRestaurantEmoji(r.cuisine_type)}</div>
+                        <h3>${r.name}</h3>
+                        <p class="cuisine">${r.cuisine_type}</p>
+                        <p style="color:var(--text-secondary);font-size:0.85rem;margin-top:6px;">${r.description || ''}</p>
+                        <div class="meta">
+                            <span class="rating">⭐ ${parseFloat(r.rating).toFixed(1)}</span>
+                            <span>🕐 ${r.delivery_time}</span>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                list.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="icon">🔍</div><h3>No restaurants found</h3><p>Try a different search or filter</p></div>';
+            }
+        }
+        function searchRestaurants() {
+            const search = document.getElementById('search-input').value;
+            loadRestaurants(search, currentCuisine);
+        }
+        document.getElementById('search-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') searchRestaurants(); });
+        document.querySelectorAll('.chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+                chip.classList.add('active');
+                currentCuisine = chip.dataset.cuisine;
+                loadRestaurants(document.getElementById('search-input').value, currentCuisine);
+            });
+        });
+        loadRestaurants();
+    </script>
+</body>
+</html>

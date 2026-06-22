@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cart - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header"><h1>Your Cart</h1><p>Review your items and nutrition summary</p></div>
+            <div class="grid-2" style="grid-template-columns:1fr 380px;">
+                <div id="cart-items"><div class="loading"><div class="spinner"></div></div></div>
+                <div>
+                    <div class="checkout-summary" id="cart-summary"></div>
+                    <div id="nutrition-alerts" style="margin-top:1rem;"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <footer class="footer"><div class="container"><p>© 2024 NutriDeliver</p></div></footer>
+    <script src="/js/app.js"></script>
+    <script>
+        async function loadCart() {
+            const data = await API.get('/api/cart');
+            const itemsDiv = document.getElementById('cart-items');
+            const summaryDiv = document.getElementById('cart-summary');
+            if (!data.success || data.items.length === 0) {
+                itemsDiv.innerHTML = '<div class="empty-state"><div class="icon">🛒</div><h3>Your cart is empty</h3><p>Browse restaurants and add delicious items</p><a href="/restaurants" class="btn btn-primary">Browse Restaurants</a></div>';
+                summaryDiv.innerHTML = '';
+                return;
+            }
+            itemsDiv.innerHTML = data.items.map(item => `
+                <div class="cart-item">
+                    <div style="font-size:2rem;">${getFoodEmoji('')}</div>
+                    <div class="cart-item-info">
+                        <h4>${item.name}</h4>
+                        <p class="restaurant-name">${item.restaurant_name}</p>
+                        <div class="nutrition-badges" style="margin-top:4px;">
+                            <span class="nutrition-badge cal">🔥 ${item.calories * item.quantity} cal</span>
+                            <span class="nutrition-badge pro">💪 ${(item.protein * item.quantity).toFixed(1)}g</span>
+                        </div>
+                    </div>
+                    <div class="qty-controls">
+                        <button class="qty-btn" onclick="updateQty(${item.id}, ${item.quantity - 1})">−</button>
+                        <span style="font-weight:600;min-width:24px;text-align:center;">${item.quantity}</span>
+                        <button class="qty-btn" onclick="updateQty(${item.id}, ${item.quantity + 1})">+</button>
+                    </div>
+                    <div class="cart-item-price">${formatPrice(item.price * item.quantity)}</div>
+                    <button onclick="removeItem(${item.id})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:1.2rem;">✕</button>
+                </div>
+            `).join('');
+
+            const t = data.totals;
+            const targets = data.targets || {};
+            const calPercent = targets.daily_calorie_target ? Math.round((t.calories / targets.daily_calorie_target) * 100) : 0;
+            const proPercent = targets.daily_protein_target ? Math.round((t.protein / targets.daily_protein_target) * 100) : 0;
+
+            summaryDiv.innerHTML = `
+                <h3 style="margin-bottom:1rem;">Order Summary</h3>
+                <div class="summary-row"><span>Subtotal</span><span>${formatPrice(t.amount)}</span></div>
+                <div class="summary-row"><span>Delivery Fee</span><span>₹40.00</span></div>
+                <div class="summary-row total"><span>Total</span><span>${formatPrice(t.amount + 40)}</span></div>
+                <hr style="border-color:var(--border);margin:1rem 0;">
+                <h4 style="margin-bottom:0.75rem;font-size:0.9rem;color:var(--text-secondary);">📊 Nutrition Summary</h4>
+                <div style="margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;">
+                        <span>🔥 Calories</span><span>${t.calories} ${targets.daily_calorie_target ? '/ ' + targets.daily_calorie_target : ''}</span>
+                    </div>
+                    <div class="progress-bar"><div class="progress-fill cal ${calPercent>100?'over':''}" style="width:${Math.min(calPercent,100)}%"></div></div>
+                </div>
+                <div style="margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;">
+                        <span>💪 Protein</span><span>${t.protein.toFixed(1)}g ${targets.daily_protein_target ? '/ ' + targets.daily_protein_target + 'g' : ''}</span>
+                    </div>
+                    <div class="progress-bar"><div class="progress-fill pro" style="width:${Math.min(proPercent,100)}%"></div></div>
+                </div>
+                <div style="display:flex;gap:1rem;font-size:0.85rem;color:var(--text-secondary);margin-top:8px;">
+                    <span>🌾 Carbs: ${t.carbs.toFixed(1)}g</span>
+                    <span>💧 Fat: ${t.fat.toFixed(1)}g</span>
+                </div>
+                <a href="/checkout" class="btn btn-primary btn-block btn-lg" style="margin-top:1.5rem;">Proceed to Checkout →</a>
+                <button onclick="clearCart()" class="btn btn-secondary btn-block" style="margin-top:0.5rem;">Clear Cart</button>
+            `;
+
+            // Nutrition alerts
+            const alertsDiv = document.getElementById('nutrition-alerts');
+            if (calPercent > 50) {
+                alertsDiv.innerHTML = `<div class="card" style="border-color:${calPercent>100?'var(--red)':'var(--yellow)'};padding:1rem;">
+                    <p style="font-size:0.85rem;color:${calPercent>100?'var(--red)':'var(--yellow)'};">
+                        ⚠️ This meal is <strong>${calPercent}%</strong> of your daily calorie target
+                        ${calPercent > 100 ? ' — exceeds your daily limit!' : ''}
+                    </p>
+                </div>`;
+            } else { alertsDiv.innerHTML = ''; }
+        }
+
+        async function updateQty(id, qty) {
+            if (qty <= 0) { removeItem(id); return; }
+            await API.put('/api/cart/update/' + id, { quantity: qty });
+            loadCart(); updateCartCount();
+        }
+        async function removeItem(id) {
+            await API.delete('/api/cart/remove/' + id);
+            showToast('Item removed'); loadCart(); updateCartCount();
+        }
+        async function clearCart() {
+            if (!confirm('Clear all items from cart?')) return;
+            await API.delete('/api/cart/clear');
+            showToast('Cart cleared'); loadCart(); updateCartCount();
+        }
+        loadCart();
+    </script>
+</body>
+</html>

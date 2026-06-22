@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delivery Dashboard - NutriDeliver</title>
+    <meta name="description" content="Manage your deliveries and share live GPS location with customers.">
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        /* ===== GPS TOGGLE STYLES ===== */
+        .gps-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .gps-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+        .gps-panel-header h3 {
+            font-size: 1.1rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Toggle Switch */
+        .toggle-switch {
+            position: relative;
+            width: 56px;
+            height: 30px;
+        }
+        .toggle-switch input {
+            display: none;
+        }
+        .toggle-slider {
+            position: absolute;
+            inset: 0;
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: 30px;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+        .toggle-slider::before {
+            content: '';
+            position: absolute;
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            left: 3px; top: 3px;
+            background: var(--text-secondary);
+            transition: var(--transition);
+        }
+        .toggle-switch input:checked + .toggle-slider {
+            background: linear-gradient(135deg, var(--green), #4ade80);
+            border-color: var(--green);
+        }
+        .toggle-switch input:checked + .toggle-slider::before {
+            transform: translateX(26px);
+            background: #fff;
+        }
+
+        .gps-status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 0.9rem;
+        }
+        .gps-status.active {
+            background: rgba(34,197,94,0.1);
+            border: 1px solid rgba(34,197,94,0.2);
+            color: var(--green);
+        }
+        .gps-status.inactive {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+        }
+        .gps-status .live-dot {
+            width: 10px; height: 10px;
+            background: var(--green);
+            border-radius: 50%;
+            animation: pulse-glow 1.5s ease-in-out infinite;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.6); }
+            50% { box-shadow: 0 0 0 8px rgba(34,197,94,0); }
+        }
+        .gps-coords-display {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .gps-coord-item {
+            background: var(--bg-glass);
+            border-radius: var(--radius-sm);
+            padding: 10px 14px;
+        }
+        .gps-coord-item .label {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .gps-coord-item .value {
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+        .gps-accuracy {
+            margin-top: 8px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header"><h1>🚚 Delivery Dashboard</h1><p>Manage your deliveries</p></div>
+            <div class="grid-4" id="delivery-stats" style="margin-bottom:2rem;"></div>
+
+            <!-- GPS Location Sharing Panel -->
+            <div class="gps-panel" id="gps-panel">
+                <div class="gps-panel-header">
+                    <h3>📡 GPS Location Sharing</h3>
+                    <label class="toggle-switch" id="gps-toggle-label">
+                        <input type="checkbox" id="gps-toggle" onchange="toggleGPS()">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div id="gps-status-container">
+                    <div class="gps-status inactive">
+                        <span>📍</span>
+                        <span>Location sharing is <strong>OFF</strong>. Enable it to let customers track your live location.</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tabs">
+                <button class="tab active" onclick="switchTab('available')">📋 Available Orders</button>
+                <button class="tab" onclick="switchTab('my')">🚚 My Deliveries</button>
+            </div>
+            <div id="orders-list"><div class="loading"><div class="spinner"></div></div></div>
+        </div>
+    </main>
+    <script src="/js/app.js"></script>
+    <script>
+        let currentTab = 'available';
+        let gpsWatchId = null;
+        let gpsUpdateInterval = null;
+        let currentLatitude = null;
+        let currentLongitude = null;
+        let currentAccuracy = null;
+        let activeOrderId = null;
+
+        async function loadStats() {
+            const data = await API.get('/api/delivery/stats');
+            if (!data.success) { window.location.href = '/login'; return; }
+            const s = data.stats;
+            document.getElementById('delivery-stats').innerHTML = `
+                <div class="stat-card"><div class="stat-icon">📋</div><div class="stat-value" style="color:var(--yellow);">${s.pending}</div><div class="stat-label">Available to Pick</div></div>
+                <div class="stat-card"><div class="stat-icon">🚚</div><div class="stat-value" style="color:var(--accent);">${s.active}</div><div class="stat-label">Active Deliveries</div></div>
+                <div class="stat-card"><div class="stat-icon">✅</div><div class="stat-value" style="color:var(--green);">${s.delivered}</div><div class="stat-label">Delivered</div></div>
+                <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-value" style="color:var(--blue);">${s.total}</div><div class="stat-label">Total Orders</div></div>
+            `;
+        }
+
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            loadOrders();
+        }
+
+        async function loadOrders() {
+            const list = document.getElementById('orders-list');
+            list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            const data = await API.get('/api/delivery/orders');
+            if (!data.success) return;
+            let orders = data.orders;
+            if (currentTab === 'available') {
+                orders = orders.filter(o => !o.delivery_agent_id && ['confirmed','preparing'].includes(o.status));
+            } else {
+                const user = await checkAuth();
+                orders = orders.filter(o => o.delivery_agent_id === user.id);
+            }
+            if (orders.length === 0) {
+                list.innerHTML = `<div class="empty-state"><div class="icon">${currentTab==='available'?'📋':'🚚'}</div><h3>No ${currentTab==='available'?'available':'assigned'} orders</h3><p>${currentTab==='available'?'Check back soon for new orders':'Accept orders from the Available tab'}</p></div>`;
+                return;
+            }
+
+            // Find active order for GPS
+            const activeOrder = orders.find(o => o.status === 'out_for_delivery');
+            if (activeOrder) activeOrderId = activeOrder.id;
+
+            list.innerHTML = orders.map(o => `
+                <div class="card" style="margin-bottom:1rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                        <div>
+                            <h3>Order #${o.id}</h3>
+                            <p style="color:var(--text-secondary);font-size:0.85rem;">🍽️ ${o.restaurant_name}</p>
+                        </div>
+                        <span class="status-badge status-${o.status}">${o.status.replace('_',' ')}</span>
+                    </div>
+                    <div style="display:flex;gap:2rem;flex-wrap:wrap;margin-bottom:1rem;font-size:0.9rem;">
+                        <span>👤 ${o.customer_name}</span>
+                        <span>📞 ${o.customer_phone || 'N/A'}</span>
+                        <span style="color:var(--accent);font-weight:700;">${formatPrice(o.total_amount)}</span>
+                    </div>
+                    <div style="margin-bottom:1rem;font-size:0.85rem;color:var(--text-secondary);">
+                        📍 ${o.delivery_address || 'Address not provided'}
+                    </div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:1rem;">
+                        ${(o.items||[]).map(i => `<span style="padding:3px 8px;background:var(--bg-glass);border-radius:6px;font-size:0.8rem;">${i.name} ×${i.quantity}</span>`).join('')}
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        ${!o.delivery_agent_id ? `<button onclick="acceptOrder(${o.id})" class="btn btn-primary btn-sm">🚚 Accept Delivery</button>` : ''}
+                        ${o.status === 'out_for_delivery' ? `<button onclick="markDelivered(${o.id})" class="btn btn-success btn-sm">✅ Mark Delivered</button>` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function acceptOrder(id) {
+            const data = await API.put('/api/delivery/orders/' + id + '/accept');
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) {
+                activeOrderId = id;
+                loadOrders();
+                loadStats();
+                // Auto-enable GPS when accepting an order
+                const toggle = document.getElementById('gps-toggle');
+                if (toggle && !toggle.checked) {
+                    toggle.checked = true;
+                    toggleGPS();
+                }
+            }
+        }
+
+        async function markDelivered(id) {
+            if (!confirm('Confirm delivery completed?')) return;
+            const data = await API.put('/api/delivery/orders/' + id + '/deliver');
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) {
+                activeOrderId = null;
+                // Stop GPS when delivery is complete
+                const toggle = document.getElementById('gps-toggle');
+                if (toggle && toggle.checked) {
+                    toggle.checked = false;
+                    toggleGPS();
+                }
+                loadOrders();
+                loadStats();
+            }
+        }
+
+        // ─── GPS Functions ───
+        function toggleGPS() {
+            const toggle = document.getElementById('gps-toggle');
+            if (toggle.checked) {
+                startGPSSharing();
+            } else {
+                stopGPSSharing();
+            }
+        }
+
+        function startGPSSharing() {
+            if (!navigator.geolocation) {
+                showToast('GPS is not supported by your browser.', 'error');
+                document.getElementById('gps-toggle').checked = false;
+                return;
+            }
+
+            // Request location with high accuracy
+            gpsWatchId = navigator.geolocation.watchPosition(
+                (position) => {
+                    currentLatitude = position.coords.latitude;
+                    currentLongitude = position.coords.longitude;
+                    currentAccuracy = position.coords.accuracy;
+                    updateGPSDisplay(true);
+                    sendLocationToServer();
+                },
+                (error) => {
+                    console.error('GPS Error:', error);
+                    let msg = 'Unable to get location.';
+                    if (error.code === 1) msg = 'Location permission denied. Please allow location access.';
+                    else if (error.code === 2) msg = 'Location unavailable. Check your GPS settings.';
+                    else if (error.code === 3) msg = 'Location request timed out.';
+                    showToast(msg, 'error');
+                    document.getElementById('gps-toggle').checked = false;
+                    updateGPSDisplay(false);
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 15000,
+                    maximumAge: 0
+                }
+            );
+
+            // Also send location periodically (every 10 seconds)
+            gpsUpdateInterval = setInterval(() => {
+                if (currentLatitude && currentLongitude) {
+                    sendLocationToServer();
+                }
+            }, 10000);
+
+            updateGPSDisplay(true);
+            showToast('📡 GPS location sharing started!', 'success');
+        }
+
+        function stopGPSSharing() {
+            if (gpsWatchId !== null) {
+                navigator.geolocation.clearWatch(gpsWatchId);
+                gpsWatchId = null;
+            }
+            if (gpsUpdateInterval) {
+                clearInterval(gpsUpdateInterval);
+                gpsUpdateInterval = null;
+            }
+
+            // Tell server to stop tracking
+            API.post('/api/gps/stop-sharing');
+
+            currentLatitude = null;
+            currentLongitude = null;
+            currentAccuracy = null;
+            updateGPSDisplay(false);
+            showToast('GPS location sharing stopped.', 'info');
+        }
+
+        async function sendLocationToServer() {
+            if (!currentLatitude || !currentLongitude) return;
+            try {
+                await API.post('/api/gps/update-location', {
+                    latitude: currentLatitude,
+                    longitude: currentLongitude,
+                    order_id: activeOrderId
+                });
+            } catch (e) {
+                console.error('Failed to send GPS:', e);
+            }
+        }
+
+        function updateGPSDisplay(active) {
+            const container = document.getElementById('gps-status-container');
+            if (active && currentLatitude && currentLongitude) {
+                container.innerHTML = `
+                    <div class="gps-status active">
+                        <div class="live-dot"></div>
+                        <span>Location sharing is <strong>LIVE</strong> — Customers can see your real-time position.</span>
+                    </div>
+                    <div class="gps-coords-display">
+                        <div class="gps-coord-item">
+                            <div class="label">Latitude</div>
+                            <div class="value">${currentLatitude.toFixed(6)}</div>
+                        </div>
+                        <div class="gps-coord-item">
+                            <div class="label">Longitude</div>
+                            <div class="value">${currentLongitude.toFixed(6)}</div>
+                        </div>
+                    </div>
+                    ${currentAccuracy ? `<div class="gps-accuracy">📏 Accuracy: ±${Math.round(currentAccuracy)}m</div>` : ''}
+                `;
+            } else if (active) {
+                container.innerHTML = `
+                    <div class="gps-status active">
+                        <div class="live-dot"></div>
+                        <span>Acquiring GPS signal...</span>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = `
+                    <div class="gps-status inactive">
+                        <span>📍</span>
+                        <span>Location sharing is <strong>OFF</strong>. Enable it to let customers track your live location.</span>
+                    </div>
+                `;
+            }
+        }
+
+        // Check if GPS was previously active on page load
+        async function checkGPSStatus() {
+            try {
+                const data = await API.get('/api/gps/my-location');
+                if (data.success && data.location) {
+                    // GPS was active - re-enable
+                    const toggle = document.getElementById('gps-toggle');
+                    if (toggle) {
+                        toggle.checked = true;
+                        startGPSSharing();
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            // Don't stop sharing on page unload - agent may navigate away temporarily
+        });
+
+        loadStats();
+        loadOrders();
+        checkGPSStatus();
+    </script>
+</body>
+</html>

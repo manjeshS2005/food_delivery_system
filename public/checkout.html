@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkout - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container" style="max-width:600px;">
+            <div class="page-header"><h1>Checkout</h1><p>Complete your order</p></div>
+            <form id="checkout-form">
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:1rem;">📍 Delivery Address</h3>
+                    <div class="form-group">
+                        <textarea id="address" class="form-control" rows="3" placeholder="Enter your full delivery address" required></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="instructions">Special Instructions (optional)</label>
+                        <input type="text" id="instructions" class="form-control" placeholder="e.g., No onions, extra spicy">
+                    </div>
+                </div>
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:1rem;">💳 Payment Method</h3>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                        <label class="chip active" style="cursor:pointer;" id="pay-cash">
+                            <input type="radio" name="payment" value="cash" checked style="display:none;"> 💵 Cash on Delivery
+                        </label>
+                        <label class="chip" style="cursor:pointer;" id="pay-card">
+                            <input type="radio" name="payment" value="card" style="display:none;"> 💳 Card
+                        </label>
+                        <label class="chip" style="cursor:pointer;" id="pay-upi">
+                            <input type="radio" name="payment" value="upi" style="display:none;"> 📱 UPI
+                        </label>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block btn-lg" id="place-btn">🛒 Place Order</button>
+            </form>
+        </div>
+    </main>
+    <script src="/js/app.js"></script>
+    <script>
+        document.querySelectorAll('input[name="payment"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                document.querySelectorAll('.card .chip').forEach(c => c.classList.remove('active'));
+                radio.parentElement.classList.add('active');
+            });
+        });
+        document.getElementById('checkout-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('place-btn');
+            btn.textContent = 'Processing...'; btn.disabled = true;
+            const payment = document.querySelector('input[name="payment"]:checked').value;
+            const data = await API.post('/api/orders/place', {
+                payment_method: payment,
+                delivery_address: document.getElementById('address').value,
+                special_instructions: document.getElementById('instructions').value
+            });
+            if (data.success) {
+                showToast('Order placed successfully! 🎉');
+                setTimeout(() => window.location.href = '/orders', 1000);
+            } else {
+                showToast(data.message, 'error');
+                btn.textContent = '🛒 Place Order'; btn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

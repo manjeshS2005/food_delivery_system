@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Dashboard - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header"><h1>Health Dashboard</h1><p>Track your daily nutrition and progress</p></div>
+            <div class="grid-4" id="stat-cards" style="margin-bottom:2rem;"></div>
+            <div class="grid-2" style="margin-bottom:2rem;">
+                <div class="card">
+                    <h3 style="margin-bottom:1.5rem;">📊 Today's Intake vs Targets</h3>
+                    <div id="today-progress"></div>
+                </div>
+                <div class="card">
+                    <h3 style="margin-bottom:1.5rem;">📈 Weekly Calorie Trend</h3>
+                    <div id="weekly-chart" style="height:200px;display:flex;align-items:flex-end;gap:8px;"></div>
+                </div>
+            </div>
+            <div class="card">
+                <h3 style="margin-bottom:1rem;">🕐 Recent Orders</h3>
+                <div id="recent-orders"></div>
+            </div>
+        </div>
+    </main>
+    <footer class="footer"><div class="container"><p>© 2024 NutriDeliver</p></div></footer>
+    <script src="/js/app.js"></script>
+    <script>
+        async function loadDashboard() {
+            const data = await API.get('/api/users/dashboard');
+            if (!data.success) { window.location.href = '/login'; return; }
+            const { targets, todayIntake, weeklyIntake, recentOrders } = data;
+            // Stat cards
+            document.getElementById('stat-cards').innerHTML = `
+                <div class="stat-card"><div class="stat-icon">🔥</div><div class="stat-value" style="color:var(--yellow);">${todayIntake.total_calories}</div><div class="stat-label">Calories Today</div></div>
+                <div class="stat-card"><div class="stat-icon">💪</div><div class="stat-value" style="color:var(--blue);">${parseFloat(todayIntake.total_protein).toFixed(1)}g</div><div class="stat-label">Protein Today</div></div>
+                <div class="stat-card"><div class="stat-icon">🌾</div><div class="stat-value" style="color:var(--purple);">${parseFloat(todayIntake.total_carbs).toFixed(1)}g</div><div class="stat-label">Carbs Today</div></div>
+                <div class="stat-card"><div class="stat-icon">💧</div><div class="stat-value" style="color:var(--red);">${parseFloat(todayIntake.total_fat).toFixed(1)}g</div><div class="stat-label">Fat Today</div></div>
+            `;
+            // Progress bars
+            const makeProgress = (label, emoji, current, target, cls) => {
+                const pct = target ? Math.round((current / target) * 100) : 0;
+                return `<div style="margin-bottom:1rem;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.9rem;margin-bottom:4px;">
+                        <span>${emoji} ${label}</span><span>${current} / ${target || '—'} ${pct ? `(${pct}%)` : ''}</span>
+                    </div>
+                    <div class="progress-bar"><div class="progress-fill ${cls} ${pct>100?'over':''}" style="width:${Math.min(pct,100)}%"></div></div>
+                </div>`;
+            };
+            document.getElementById('today-progress').innerHTML =
+                makeProgress('Calories', '🔥', todayIntake.total_calories, targets.daily_calorie_target, 'cal') +
+                makeProgress('Protein', '💪', parseFloat(todayIntake.total_protein).toFixed(1) + 'g', targets.daily_protein_target ? targets.daily_protein_target + 'g' : null, 'pro') +
+                makeProgress('Carbs', '🌾', parseFloat(todayIntake.total_carbs).toFixed(1) + 'g', targets.daily_carb_target ? targets.daily_carb_target + 'g' : null, 'carb') +
+                makeProgress('Fat', '💧', parseFloat(todayIntake.total_fat).toFixed(1) + 'g', targets.daily_fat_target ? targets.daily_fat_target + 'g' : null, 'fat');
+
+            // Weekly chart (simple bar chart)
+            const maxCal = Math.max(...weeklyIntake.map(d => d.total_calories), targets.daily_calorie_target || 1, 1);
+            const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+            if (weeklyIntake.length > 0) {
+                document.getElementById('weekly-chart').innerHTML = weeklyIntake.map(d => {
+                    const h = Math.max((d.total_calories / maxCal) * 180, 4);
+                    const day = days[new Date(d.date).getDay()];
+                    const over = targets.daily_calorie_target && d.total_calories > targets.daily_calorie_target;
+                    return `<div style="flex:1;text-align:center;">
+                        <div style="font-size:0.75rem;margin-bottom:4px;color:var(--text-secondary);">${d.total_calories}</div>
+                        <div style="height:${h}px;background:${over?'var(--red)':'linear-gradient(to top,var(--accent),#ff9a5c)'};border-radius:4px 4px 0 0;"></div>
+                        <div style="font-size:0.75rem;margin-top:4px;color:var(--text-muted);">${day}</div>
+                    </div>`;
+                }).join('');
+            } else {
+                document.getElementById('weekly-chart').innerHTML = '<div style="text-align:center;color:var(--text-muted);width:100%;display:flex;align-items:center;justify-content:center;">No data yet — place an order to start tracking!</div>';
+            }
+
+            // Recent orders
+            if (recentOrders.length > 0) {
+                document.getElementById('recent-orders').innerHTML = recentOrders.map(o => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;padding:0.75rem 0;border-bottom:1px solid var(--border);">
+                        <div>
+                            <span style="font-weight:600;">${o.restaurant_name}</span>
+                            <span style="color:var(--text-secondary);font-size:0.85rem;margin-left:8px;">${new Date(o.ordered_at).toLocaleDateString()}</span>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <span style="font-size:0.8rem;color:var(--text-secondary);">🔥 ${o.total_calories} cal</span>
+                            <span class="status-badge status-${o.status}">${o.status}</span>
+                            <span style="font-weight:700;color:var(--accent);">${formatPrice(o.total_amount)}</span>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                document.getElementById('recent-orders').innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:2rem;">No orders yet</p>';
+            }
+        }
+        loadDashboard();
+    </script>
+</body>
+</html>

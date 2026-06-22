@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Menu - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div id="restaurant-header" class="page-header"></div>
+            <div class="filter-chips" id="category-filters"></div>
+            <div style="margin-bottom:1rem;">
+                <label style="display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:0.9rem;cursor:pointer;">
+                    <input type="checkbox" id="veg-filter" onchange="loadMenu()"> 🥬 Vegetarian only
+                </label>
+            </div>
+            <div id="menu-list">
+                <div class="loading"><div class="spinner"></div></div>
+            </div>
+        </div>
+    </main>
+    <footer class="footer"><div class="container"><p>© 2024 NutriDeliver</p></div></footer>
+    <script src="/js/app.js"></script>
+    <script>
+        const restaurantId = window.location.pathname.split('/').pop();
+        let currentCategory = 'all';
+
+        async function loadRestaurant() {
+            const data = await API.get('/api/restaurants/' + restaurantId);
+            if (data.success) {
+                const r = data.restaurant;
+                document.getElementById('restaurant-header').innerHTML = `
+                    <div style="font-size:3rem;margin-bottom:0.5rem;">${getRestaurantEmoji(r.cuisine_type)}</div>
+                    <h1>${r.name}</h1>
+                    <p>${r.description || ''}</p>
+                    <div style="display:flex;gap:1.5rem;justify-content:center;margin-top:1rem;color:var(--text-secondary);font-size:0.95rem;">
+                        <span>⭐ ${parseFloat(r.rating).toFixed(1)}</span>
+                        <span>🕐 ${r.delivery_time}</span>
+                        <span>📍 ${r.cuisine_type}</span>
+                    </div>`;
+                document.title = r.name + ' - NutriDeliver';
+            }
+        }
+
+        async function loadMenu() {
+            const list = document.getElementById('menu-list');
+            list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            const params = new URLSearchParams();
+            if (currentCategory !== 'all') params.set('category', currentCategory);
+            if (document.getElementById('veg-filter').checked) params.set('vegetarian', 'true');
+            const data = await API.get('/api/menu/restaurant/' + restaurantId + '?' + params);
+            if (data.success) {
+                // Build category filters
+                if (data.categories.length > 0) {
+                    const filtersDiv = document.getElementById('category-filters');
+                    filtersDiv.innerHTML = `<button class="chip ${currentCategory==='all'?'active':''}" onclick="filterCategory('all')">All</button>` +
+                        data.categories.map(c => `<button class="chip ${currentCategory===c?'active':''}" onclick="filterCategory('${c}')">${getFoodEmoji(c)} ${c}</button>`).join('');
+                }
+                if (data.items.length > 0) {
+                    list.innerHTML = data.items.map(item => `
+                        <div class="menu-item">
+                            <div class="menu-item-img">${getFoodEmoji(item.category)}</div>
+                            <div class="menu-item-info">
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <h3>${item.name}</h3>
+                                    ${item.is_vegetarian ? '<span class="veg-badge">VEG</span>' : ''}
+                                </div>
+                                <p class="desc">${item.description || ''}</p>
+                                <p class="price">${formatPrice(item.price)}</p>
+                                <div class="nutrition-badges">
+                                    <span class="nutrition-badge cal">🔥 ${item.calories} cal</span>
+                                    <span class="nutrition-badge pro">💪 ${item.protein}g protein</span>
+                                    <span class="nutrition-badge carb">🌾 ${item.carbs}g carbs</span>
+                                    <span class="nutrition-badge fat">💧 ${item.fat}g fat</span>
+                                </div>
+                            </div>
+                            <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
+                                <button class="btn btn-primary btn-sm" onclick="addToCart(${item.id})">+ Add</button>
+                            </div>
+                        </div>
+                    `).join('');
+                } else {
+                    list.innerHTML = '<div class="empty-state"><div class="icon">🍽️</div><h3>No items found</h3></div>';
+                }
+            }
+        }
+
+        function filterCategory(cat) {
+            currentCategory = cat;
+            loadMenu();
+        }
+
+        async function addToCart(itemId) {
+            const user = await checkAuth();
+            if (!user) { showToast('Please login to add items', 'warning'); window.location.href = '/login'; return; }
+            const data = await API.post('/api/cart/add', { menu_item_id: itemId, quantity: 1 });
+            if (data.success) { showToast('Added to cart! 🛒'); updateCartCount(); }
+            else showToast(data.message, 'error');
+        }
+
+        loadRestaurant();
+        loadMenu();
+    </script>
+</body>
+</html>

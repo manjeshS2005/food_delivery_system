@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Food Recommendations - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header">
+                <h1>🤖 AI Food Recommendations</h1>
+                <p>Tell us how you feel, and we'll suggest the perfect meal for you</p>
+            </div>
+            <div class="card" style="max-width:700px;margin:0 auto 2rem;">
+                <h3 style="margin-bottom:1.5rem;">What are you looking for?</h3>
+                <form id="ai-form">
+                    <div class="form-group">
+                        <label>How's your mood?</label>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button type="button" class="chip active" data-mood="any">🌟 Any</button>
+                            <button type="button" class="chip" data-mood="happy">😊 Happy</button>
+                            <button type="button" class="chip" data-mood="energetic">⚡ Energetic</button>
+                            <button type="button" class="chip" data-mood="calm">😌 Calm</button>
+                            <button type="button" class="chip" data-mood="comfort">🤗 Comfort</button>
+                            <button type="button" class="chip" data-mood="focused">🎯 Focused</button>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Max Calories per item</label>
+                            <select id="max_calories" class="form-control">
+                                <option value="">No limit</option>
+                                <option value="300">Under 300 cal</option>
+                                <option value="400">Under 400 cal</option>
+                                <option value="500">Under 500 cal</option>
+                                <option value="600">Under 600 cal</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Min Protein per item</label>
+                            <select id="min_protein" class="form-control">
+                                <option value="">No minimum</option>
+                                <option value="15">15g+</option>
+                                <option value="25">25g+</option>
+                                <option value="35">35g+</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Dietary Preference</label>
+                            <select id="dietary" class="form-control">
+                                <option value="any">Any</option>
+                                <option value="vegetarian">🥬 Vegetarian</option>
+                                <option value="vegan">🌱 Vegan</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Nutritional Focus</label>
+                            <select id="deficiency" class="form-control">
+                                <option value="">None</option>
+                                <option value="protein">Need more Protein</option>
+                                <option value="fiber">Need more Fiber</option>
+                                <option value="low_calorie">Low Calorie Diet</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-lg btn-block">🤖 Get AI Recommendations</button>
+                </form>
+            </div>
+            <div id="user-targets" style="margin-bottom:1.5rem;"></div>
+            <div id="recommendations"></div>
+        </div>
+    </main>
+    <footer class="footer"><div class="container"><p>© 2024 NutriDeliver</p></div></footer>
+    <script src="/js/app.js"></script>
+    <script>
+        let selectedMood = 'any';
+        document.querySelectorAll('[data-mood]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('[data-mood]').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedMood = btn.dataset.mood;
+            });
+        });
+        document.getElementById('ai-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const recDiv = document.getElementById('recommendations');
+            recDiv.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            const data = await API.post('/api/ai/recommend', {
+                mood: selectedMood,
+                max_calories: document.getElementById('max_calories').value || null,
+                min_protein: document.getElementById('min_protein').value || null,
+                dietary_preference: document.getElementById('dietary').value,
+                deficiency: document.getElementById('deficiency').value || null
+            });
+            if (data.success && data.recommendations.length > 0) {
+                // Show user targets
+                if (data.userTargets && data.userTargets.daily_calorie_target) {
+                    const t = data.userTargets;
+                    document.getElementById('user-targets').innerHTML = `
+                        <div class="card" style="background:rgba(255,107,53,0.05);border-color:rgba(255,107,53,0.2);">
+                            <div style="display:flex;gap:2rem;flex-wrap:wrap;align-items:center;justify-content:center;font-size:0.9rem;">
+                                <span>Your targets →</span>
+                                <span>🔥 ${t.daily_calorie_target} cal/day</span>
+                                <span>💪 ${t.daily_protein_target}g protein/day</span>
+                                <span>📏 BMI: ${t.bmi}</span>
+                                <span>🎯 Goal: ${(t.fitness_goal||'').replace('_',' ')}</span>
+                            </div>
+                        </div>`;
+                }
+                recDiv.innerHTML = '<h2 style="margin-bottom:1.5rem;">🎯 Recommended for You</h2>' +
+                    data.recommendations.map(item => `
+                    <div class="menu-item" style="margin-bottom:1rem;">
+                        <div class="menu-item-img">${getFoodEmoji(item.category)}</div>
+                        <div class="menu-item-info">
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <h3>${item.name}</h3>
+                                ${item.is_vegetarian ? '<span class="veg-badge">VEG</span>' : ''}
+                                <div class="ai-score">
+                                    <span>AI Score: ${item.ai_score}%</span>
+                                    <div class="ai-score-bar"><div class="ai-score-fill" style="width:${item.ai_score}%"></div></div>
+                                </div>
+                            </div>
+                            <p class="desc">${item.description || ''}</p>
+                            <p style="color:var(--text-secondary);font-size:0.8rem;">from <strong>${item.restaurant_name}</strong> • ⭐ ${parseFloat(item.restaurant_rating).toFixed(1)} • 🕐 ${item.delivery_time}</p>
+                            <p class="price" style="margin-top:4px;">${formatPrice(item.price)}</p>
+                            <div class="nutrition-badges">
+                                <span class="nutrition-badge cal">🔥 ${item.calories} cal</span>
+                                <span class="nutrition-badge pro">💪 ${item.protein}g protein</span>
+                                <span class="nutrition-badge carb">🌾 ${item.carbs}g carbs</span>
+                                <span class="nutrition-badge fat">💧 ${item.fat}g fat</span>
+                            </div>
+                            ${item.reasons.length > 0 ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${item.reasons.map(r => `<span style="padding:2px 8px;border-radius:4px;font-size:0.7rem;background:var(--green-glow);color:var(--green);">✓ ${r}</span>`).join('')}</div>` : ''}
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="addToCart(${item.id})">+ Add</button>
+                    </div>
+                `).join('');
+            } else {
+                recDiv.innerHTML = '<div class="empty-state"><div class="icon">🤖</div><h3>No matches found</h3><p>Try adjusting your preferences</p></div>';
+            }
+        });
+        async function addToCart(itemId) {
+            const user = await checkAuth();
+            if (!user) { showToast('Please login first', 'warning'); window.location.href = '/login'; return; }
+            const data = await API.post('/api/cart/add', { menu_item_id: itemId, quantity: 1 });
+            if (data.success) { showToast('Added to cart! 🛒'); updateCartCount(); }
+            else showToast(data.message, 'error');
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restaurant Dashboard - NutriDeliver</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="nav-brand"><span>🍔</span> NutriDeliver</a>
+        <div class="nav-links" id="nav-links"></div>
+    </nav>
+    <main class="main-content">
+        <div class="container">
+            <div class="page-header"><h1>🍽️ Restaurant Dashboard</h1><p>Manage your menu & orders</p></div>
+            <div class="grid-4" id="rest-stats" style="margin-bottom:2rem;"></div>
+            <div class="tabs">
+                <button class="tab active" onclick="switchTab('orders')">📦 Incoming Orders</button>
+                <button class="tab" onclick="switchTab('menu')">📋 Menu Management</button>
+            </div>
+            <div id="tab-content"><div class="loading"><div class="spinner"></div></div></div>
+        </div>
+    </main>
+    <!-- Add Menu Item Modal -->
+    <div class="modal-overlay" id="add-modal">
+        <div class="modal">
+            <h2>Add Menu Item</h2>
+            <form id="add-item-form">
+                <input type="hidden" id="item-restaurant-id">
+                <div class="grid-2">
+                    <div class="form-group"><label>Name</label><input type="text" id="item-name" class="form-control" required></div>
+                    <div class="form-group"><label>Price (₹)</label><input type="number" id="item-price" class="form-control" step="0.01" required></div>
+                </div>
+                <div class="form-group"><label>Description</label><input type="text" id="item-desc" class="form-control"></div>
+                <div class="grid-2">
+                    <div class="form-group"><label>Category</label><input type="text" id="item-category" class="form-control" placeholder="e.g., Main Course"></div>
+                    <div class="form-group"><label>Mood Tags</label><input type="text" id="item-mood" class="form-control" placeholder="e.g., happy,energetic"></div>
+                </div>
+                <h4 style="margin:1rem 0 0.5rem;color:var(--accent);">Nutrition Info</h4>
+                <div class="grid-4">
+                    <div class="form-group"><label>Calories</label><input type="number" id="item-cal" class="form-control" value="0"></div>
+                    <div class="form-group"><label>Protein (g)</label><input type="number" id="item-pro" class="form-control" step="0.1" value="0"></div>
+                    <div class="form-group"><label>Carbs (g)</label><input type="number" id="item-carb" class="form-control" step="0.1" value="0"></div>
+                    <div class="form-group"><label>Fat (g)</label><input type="number" id="item-fat" class="form-control" step="0.1" value="0"></div>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:1rem;font-size:0.9rem;">
+                    <input type="checkbox" id="item-veg"> 🥬 Vegetarian
+                </label>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Add Item</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script src="/js/app.js"></script>
+    <script>
+        let currentTab = 'orders';
+        let myRestaurants = [];
+        async function loadStats() {
+            const data = await API.get('/api/restaurant-owner/stats');
+            if (!data.success) { window.location.href = '/login'; return; }
+            const s = data.stats;
+            document.getElementById('rest-stats').innerHTML = `
+                <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-value" style="color:var(--accent);">${s.totalOrders}</div><div class="stat-label">Total Orders</div></div>
+                <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-value" style="color:var(--green);">${formatPrice(s.revenue)}</div><div class="stat-label">Revenue</div></div>
+                <div class="stat-card"><div class="stat-icon">🍽️</div><div class="stat-value" style="color:var(--blue);">${s.menuItems}</div><div class="stat-label">Menu Items</div></div>
+                <div class="stat-card"><div class="stat-icon">⭐</div><div class="stat-value" style="color:var(--yellow);">${s.avgRating}</div><div class="stat-label">Avg Rating</div></div>
+            `;
+            const rData = await API.get('/api/restaurant-owner/my-restaurants');
+            if (rData.success) myRestaurants = rData.restaurants;
+        }
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            loadTab();
+        }
+        async function loadTab() {
+            const content = document.getElementById('tab-content');
+            content.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            if (currentTab === 'orders') {
+                const data = await API.get('/api/restaurant-owner/orders');
+                if (!data.success || data.orders.length === 0) {
+                    content.innerHTML = '<div class="empty-state"><div class="icon">📦</div><h3>No orders yet</h3><p>Orders will appear here when customers place them</p></div>';
+                    return;
+                }
+                content.innerHTML = data.orders.map(o => `
+                    <div class="card" style="margin-bottom:1rem;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                            <div>
+                                <h3>Order #${o.id}</h3>
+                                <p style="color:var(--text-secondary);font-size:0.85rem;">👤 ${o.customer_name} • 📞 ${o.customer_phone || 'N/A'}</p>
+                            </div>
+                            <div style="text-align:right;">
+                                <span class="status-badge status-${o.status}">${o.status.replace('_',' ')}</span>
+                                <p style="color:var(--accent);font-weight:700;margin-top:4px;">${formatPrice(o.total_amount)}</p>
+                            </div>
+                        </div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:1rem;">
+                            ${(o.items||[]).map(i => `<span style="padding:3px 8px;background:var(--bg-glass);border-radius:6px;font-size:0.8rem;">${i.name} ×${i.quantity}</span>`).join('')}
+                        </div>
+                        ${o.status === 'pending' ? `<div style="display:flex;gap:8px;">
+                            <button onclick="updateStatus(${o.id},'confirmed')" class="btn btn-primary btn-sm">✅ Confirm</button>
+                            <button onclick="updateStatus(${o.id},'cancelled')" class="btn btn-danger btn-sm">✕ Reject</button>
+                        </div>` : ''}
+                        ${o.status === 'confirmed' ? `<button onclick="updateStatus(${o.id},'preparing')" class="btn btn-primary btn-sm">👨‍🍳 Start Preparing</button>` : ''}
+                    </div>
+                `).join('');
+            } else {
+                if (myRestaurants.length === 0) {
+                    content.innerHTML = '<div class="empty-state"><div class="icon">🍽️</div><h3>No restaurants</h3></div>';
+                    return;
+                }
+                let html = '';
+                for (const r of myRestaurants) {
+                    const data = await API.get('/api/restaurant-owner/menu/' + r.id);
+                    html += `<div style="margin-bottom:2rem;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                            <h3>${r.name}</h3>
+                            <button onclick="openAddModal(${r.id})" class="btn btn-primary btn-sm">+ Add Item</button>
+                        </div>
+                        ${data.success && data.items.length > 0 ? data.items.map(item => `
+                            <div class="menu-item" style="margin-bottom:0.5rem;">
+                                <div class="menu-item-img" style="width:80px;height:80px;font-size:1.5rem;">${getFoodEmoji(item.category)}</div>
+                                <div class="menu-item-info">
+                                    <h3 style="font-size:0.95rem;">${item.name} ${item.is_vegetarian?'<span class="veg-badge">VEG</span>':''}</h3>
+                                    <p class="price">${formatPrice(item.price)}</p>
+                                    <div class="nutrition-badges">
+                                        <span class="nutrition-badge cal">🔥 ${item.calories}</span>
+                                        <span class="nutrition-badge pro">💪 ${item.protein}g</span>
+                                    </div>
+                                </div>
+                                <div style="display:flex;gap:6px;">
+                                    <span style="color:${item.is_available?'var(--green)':'var(--red)'};font-size:0.8rem;">${item.is_available?'Active':'Hidden'}</span>
+                                    <button onclick="deleteItem(${item.id})" style="background:none;border:none;color:var(--red);cursor:pointer;">🗑️</button>
+                                </div>
+                            </div>
+                        `).join('') : '<p style="color:var(--text-muted);padding:1rem;">No menu items</p>'}
+                    </div>`;
+                }
+                content.innerHTML = html;
+            }
+        }
+        async function updateStatus(id, status) {
+            const data = await API.put('/api/restaurant-owner/orders/' + id + '/status', { status });
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) loadTab();
+        }
+        function openAddModal(restaurantId) {
+            document.getElementById('item-restaurant-id').value = restaurantId;
+            document.getElementById('add-modal').classList.add('active');
+        }
+        function closeModal() { document.getElementById('add-modal').classList.remove('active'); }
+        document.getElementById('add-item-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = await API.post('/api/restaurant-owner/menu', {
+                restaurant_id: document.getElementById('item-restaurant-id').value,
+                name: document.getElementById('item-name').value,
+                description: document.getElementById('item-desc').value,
+                price: parseFloat(document.getElementById('item-price').value),
+                category: document.getElementById('item-category').value,
+                calories: parseInt(document.getElementById('item-cal').value) || 0,
+                protein: parseFloat(document.getElementById('item-pro').value) || 0,
+                carbs: parseFloat(document.getElementById('item-carb').value) || 0,
+                fat: parseFloat(document.getElementById('item-fat').value) || 0,
+                is_vegetarian: document.getElementById('item-veg').checked,
+                mood_tags: document.getElementById('item-mood').value
+            });
+            if (data.success) { showToast('Item added!'); closeModal(); e.target.reset(); loadTab(); loadStats(); }
+            else showToast(data.message, 'error');
+        });
+        async function deleteItem(id) {
+            if (!confirm('Delete this menu item?')) return;
+            const data = await API.delete('/api/restaurant-owner/menu/' + id);
+            showToast(data.message, data.success ? 'success' : 'error');
+            if (data.success) { loadTab(); loadStats(); }
+        }
+        loadStats();
+        loadTab();
+    </script>
+</body>
+</html>
